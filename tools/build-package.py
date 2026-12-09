@@ -19,6 +19,19 @@ SKIP_FILES = {"ytlyricsub.host.json", "com.claude.ytls.json"}  # 安裝時依筆
 SKIP_SUFFIXES = {".pyc", ".pyo", ".log"}
 
 
+def copy_file(src, dst):
+    """照原樣複製，只有 .cmd／.bat 一律寫成 CRLF、UTF-8 無 BOM。cmd.exe 讀只有 LF 換行的批次檔，碰到中文會把指令拆錯
+    （Write 工具存檔是 LF）；開頭有 BOM 的話第一行會壞掉，所以直接報錯、不打包。"""
+    if src.suffix.lower() not in (".cmd", ".bat"):
+        shutil.copy2(src, dst)
+        return
+    data = src.read_bytes()
+    if data.startswith(b"\xef\xbb\xbf"):
+        sys.exit(f"{src}：開頭有 BOM，cmd 會把第一行讀壞；請存成 UTF-8 無 BOM，不打包")
+    dst.write_bytes(data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    shutil.copystat(src, dst)
+
+
 def copy_tree(src, dst):
     for p in src.rglob("*"):
         rel = p.relative_to(src)
@@ -26,7 +39,7 @@ def copy_tree(src, dst):
             continue
         if p.is_file():
             (dst / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(p, dst / rel)
+            copy_file(p, dst / rel)
 
 
 def to_zhcn(text):
@@ -73,11 +86,11 @@ def main():
     app = OUT / "app"
     app.mkdir(parents=True)
     for f in APP_FILES:
-        shutil.copy2(ROOT / f, app / f)
+        copy_file(ROOT / f, app / f)
     for d in APP_DIRS:
         copy_tree(ROOT / d, app / d)
     for f in (ROOT / "installer").iterdir():
-        shutil.copy2(f, OUT / f.name)
+        copy_file(f, OUT / f.name)
     # 簡體中文的說明書（跟原本一樣 BOM＋CRLF，舊記事本才不會亂碼）
     # 「简体中文说明：请看…」那行是給繁體版用的（本來就是簡體，再轉一次會把「文件夹」轉歪），簡體版拿掉
     readme = (ROOT / "installer" / "先看我.txt").read_bytes().decode("utf-8-sig")
